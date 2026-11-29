@@ -391,7 +391,7 @@ add_custom_rule() {
     read -r -p "备注（可留空）：" name
     name=$(printf '%s' "$name" | tr '\t\n' '  ')
 
-    printf '%s\\t%s\\t%s\\t%s\\n' "$lp" "$host" "$rp" "$name" >> "$RULES"
+    printf '%s\t%s\t%s\t%s\n' "$lp" "$host" "$rp" "$name" >> "$RULES"
 
     if reload_realm; then
         echo "添加成功：本机端口 $lp -> $(format_addr "$host" "$rp")"
