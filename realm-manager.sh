@@ -464,6 +464,148 @@ status_realm() {
 }
 
 
+
+diagnose_realm() {
+    echo
+    echo "=============== Realm 诊断 / 自检 ==============="
+
+    if [[ -x "$BIN" ]]; then
+        echo "[正常] Realm 程序存在：$BIN"
+        "$BIN" --version 2>&1 | head -n 1 || true
+    else
+        echo "[异常] 未找到 Realm 程序，请先执行菜单 1。"
+    fi
+
+    if systemctl is-active --quiet realm.service; then
+        echo "[正常] Realm 服务正在运行。"
+    else
+        echo "[异常] Realm 服务未运行。"
+        systemctl --no-pager --full status realm.service 2>&1 | tail -n 8
+    fi
+
+    if [[ ! -s "$RULES" ]]; then
+        echo "[提示] 当前没有转发规则。"
+        echo "=================================================="
+        return 0
+    fi
+
+    local mode lp host rp name tcp_listen udp_listen dns_ok tcp_ok
+    mode=$(cat "$MODE" 2>/dev/null || echo tcp_udp)
+    echo "当前转发模式：$mode"
+    echo
+
+    while IFS=    while true; do
+        echo
+        echo "======================================"
+        echo "       Realm 随机端口转发管理器"
+        echo "======================================"
+        echo "1. 安装 / 更新 Realm"
+        echo "2. 添加转发规则（随机端口）"
+        echo "3. 查看全部规则"
+        echo "4. 删除转发规则"
+        echo "5. 查看服务状态和日志"
+        echo "6. 重启 Realm"
+        echo "7. 设置开机自启"
+        echo "8. 切换 TCP / TCP+UDP 模式"
+        echo "9. 自定义添加端口"
+        echo "10. 诊断 / 自检端口"
+        echo "11. 退出"
+        echo "======================================"
+        read -r -p "请输入选项 [1-11]：" choice
+
+        case "$choice" in
+            1)
+                if install_realm; then
+                    echo "安装完成。添加转发规则后才会启动服务。"
+                    if [[ -s "$RULES" ]]; then
+                        reload_realm
+                    fi
+                fi
+                pause
+                ;;
+            2) add_rule; pause ;;
+            3) show_rules; pause ;;
+            4) delete_rule; pause ;;
+            5) status_realm; pause ;;
+            6) reload_realm; pause ;;
+            7)
+                if [[ -s "$RULES" ]]; then
+                    reload_realm
+                else
+                    echo "没有转发规则，暂不启用服务。"
+                fi
+                pause
+                ;;
+            8) switch_mode; pause ;;
+            9) add_custom_rule; pause ;;
+            10) diagnose_realm; pause ;;
+            11) exit 0 ;;
+            *) echo "无效选项。" ;;
+        esac
+    done
+}
+
+menu
+\t' read -r lp host rp name; do
+        [[ -n "\${lp:-}" ]] || continue
+        echo "规则：本机 $lp -> $(format_addr "$host" "$rp") \${name:+（$name）}"
+
+        tcp_listen=0
+        udp_listen=0
+        if ss -H -lnt 2>/dev/null | awk -v p="$lp" '$4 ~ (":" p "$") {f=1} END {exit !f}'; then
+            tcp_listen=1
+        fi
+        if ss -H -lnu 2>/dev/null | awk -v p="$lp" '$4 ~ (":" p "$") {f=1} END {exit !f}'; then
+            udp_listen=1
+        fi
+
+        if [[ "$tcp_listen" -eq 1 ]]; then
+            echo "  [正常] 本机 TCP 端口 $lp 正在监听。"
+        else
+            echo "  [异常] 本机 TCP 端口 $lp 未监听。"
+        fi
+
+        if [[ "$mode" == "tcp_udp" ]]; then
+            if [[ "$udp_listen" -eq 1 ]]; then
+                echo "  [正常] 本机 UDP 端口 $lp 正在监听。"
+            else
+                echo "  [异常] 本机 UDP 端口 $lp 未监听。"
+            fi
+        fi
+
+        if command -v getent >/dev/null 2>&1 && getent ahosts "$host" >/dev/null 2>&1; then
+            dns_ok=1
+        else
+            dns_ok=0
+        fi
+
+        if [[ "$dns_ok" -eq 1 ]]; then
+            echo "  [正常] 目标地址 DNS / 地址解析成功。"
+        else
+            echo "  [异常] 目标地址无法解析：$host"
+        fi
+
+        tcp_ok=0
+        if command -v timeout >/dev/null 2>&1 &&
+           timeout 4 bash -c 'exec 3<>/dev/tcp/$1/$2' _ "$host" "$rp" >/dev/null 2>&1; then
+            tcp_ok=1
+        fi
+
+        if [[ "$tcp_ok" -eq 1 ]]; then
+            echo "  [正常] VPS 可以连接目标 TCP 端口 $rp。"
+        else
+            echo "  [异常] VPS 无法连接目标 TCP 端口 $rp（可能是目标端口未开放、防火墙拦截或网络不通）。"
+        fi
+        echo
+    done < "$RULES"
+
+    echo "说明："
+    echo "- 本检测检查 VPS 本机监听、目标地址解析及 VPS 到目标 TCP 端口的连通性。"
+    echo "- UDP 没有通用的握手机制，无法仅靠本机可靠确认目标 UDP 服务可用。"
+    echo "- 云安全组 / 系统防火墙的外部入站放行情况，需要从另一台机器连接本机端口验证。"
+    echo "=================================================="
+}
+
 menu() {
     while true; do
         echo
