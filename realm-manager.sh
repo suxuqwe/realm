@@ -376,7 +376,7 @@ add_custom_rule() {
     fi
 
     read -r -p "目标服务器 IP 或域名：" host
-    host=$(printf '%s' "$host" | sed 's/^\\[//; s/\\]$//')
+    host=$(printf '%s' "$host" | sed 's/^\[//; s/\]$//')
     if ! valid_host "$host"; then
         echo "目标地址格式不正确。"
         return 1
@@ -389,7 +389,7 @@ add_custom_rule() {
     fi
 
     read -r -p "备注（可留空）：" name
-    name=$(printf '%s' "$name" | tr '\\t\\n' '  ')
+    name=$(printf '%s' "$name" | tr '\t\n' '  ')
 
     printf '%s\\t%s\\t%s\\t%s\\n' "$lp" "$host" "$rp" "$name" >> "$RULES"
 
