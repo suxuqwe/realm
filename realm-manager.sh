@@ -351,6 +351,274 @@ add_rule() {
     fi
 }
 
+
+add_custom_rule() {
+    [[ -x "$BIN" ]] || {
+        echo "请先选择菜单 1 安装 Realm。"
+        return 1
+    }
+
+    local lp host rp name
+    read -r -p "本机监听端口（1-65535）：" lp
+    if ! valid_port "$lp"; then
+        echo "本机监听端口必须是 1-65535。"
+        return 1
+    fi
+
+    if rule_port_exists "$lp"; then
+        echo "端口 $lp 已存在于转发规则中。"
+        return 1
+    fi
+
+    if port_busy "$lp"; then
+        echo "端口 $lp 已被其他程序占用。"
+        return 1
+    fi
+
+    read -r -p "目标服务器 IP 或域名：" host
+    host="${host#[}"
+    host="${host%]}"
+    if ! valid_host "$host"; then
+        echo "目标地址格式不正确。"
+        return 1
+    fi
+
+    read -r -p "目标端口：" rp
+    if ! valid_port "$rp"; then
+        echo "目标端口必须是 1-65535。"
+        return 1
+    fi
+
+    read -r -p "备注（可留空）：" name
+    name=${name//    show_rules
+    [[ -s "$RULES" ]] || return 0
+
+    local n total tmp
+    total=$(awk 'NF {n++} END {print n+0}' "$RULES")
+    read -r -p "请输入要删除的编号（1-$total）：" n
+
+    if [[ ! "$n" =~ ^[0-9]+$ ]] || (( n < 1 || n > total )); then
+        echo "编号无效。"
+        return 1
+    fi
+
+    tmp=$(mktemp) || return 1
+    awk -v n="$n" 'NF {i++; if (i != n) print}' "$RULES" > "$tmp"
+    cat "$tmp" > "$RULES"
+    rm -f "$tmp"
+
+    reload_realm
+}
+
+switch_mode() {
+    local old choice new
+    old=$(cat "$MODE" 2>/dev/null || echo tcp_udp)
+
+    echo
+    echo "当前模式：$([[ "$old" == tcp ]] && echo TCP || echo TCP+UDP)"
+    echo "1. 仅 TCP"
+    echo "2. TCP + UDP"
+    echo "0. 返回"
+    read -r -p "请选择：" choice
+
+    case "$choice" in
+        1) new=tcp ;;
+        2) new=tcp_udp ;;
+        0) return 0 ;;
+        *) echo "无效选项。"; return 1 ;;
+    esac
+
+    printf '%s\n' "$new" > "$MODE"
+
+    if reload_realm; then
+        echo "模式已设置为：$([[ "$new" == tcp ]] && echo TCP || echo TCP+UDP)"
+    else
+        printf '%s\n' "$old" > "$MODE"
+        reload_realm || true
+        echo "切换失败，已恢复原模式。"
+        return 1
+    fi
+}
+
+status_realm() {
+    systemctl --no-pager --full status realm.service || true
+    echo
+    journalctl -u realm.service -n 20 --no-pager || true
+}
+
+menu() {
+    while true; do
+        echo
+        echo "======================================"
+        echo "       Realm 随机端口转发管理器"
+        echo "======================================"
+        echo "1. 安装 / 更新 Realm"
+        echo "2. 添加转发规则（随机端口）"
+        echo "3. 查看全部规则"
+        echo "4. 删除转发规则"
+        echo "5. 查看服务状态和日志"
+        echo "6. 重启 Realm"
+        echo "7. 设置开机自启"
+        echo "8. 切换 TCP / TCP+UDP 模式"
+        echo "9. 自定义添加端口"
+        echo "10. 退出"
+        echo "======================================"
+        read -r -p "请输入选项 [1-10]：" choice
+
+        case "$choice" in
+            1)
+                if install_realm; then
+                    echo "安装完成。添加转发规则后才会启动服务。"
+                    if [[ -s "$RULES" ]]; then
+                        reload_realm
+                    fi
+                fi
+                pause
+                ;;
+            2) add_rule; pause ;;
+            3) show_rules; pause ;;
+            4) delete_rule; pause ;;
+            5) status_realm; pause ;;
+            6) reload_realm; pause ;;
+            7)
+                if [[ -s "$RULES" ]]; then
+                    reload_realm
+                else
+                    echo "没有转发规则，暂不启用服务。"
+                fi
+                pause
+                ;;
+            8) switch_mode; pause ;;
+            9) add_custom_rule; pause ;;
+            10) exit 0 ;;
+            *) echo "无效选项。" ;;
+        esac
+    done
+}
+
+menu
+\t'/ }
+    name=${name//    show_rules
+    [[ -s "$RULES" ]] || return 0
+
+    local n total tmp
+    total=$(awk 'NF {n++} END {print n+0}' "$RULES")
+    read -r -p "请输入要删除的编号（1-$total）：" n
+
+    if [[ ! "$n" =~ ^[0-9]+$ ]] || (( n < 1 || n > total )); then
+        echo "编号无效。"
+        return 1
+    fi
+
+    tmp=$(mktemp) || return 1
+    awk -v n="$n" 'NF {i++; if (i != n) print}' "$RULES" > "$tmp"
+    cat "$tmp" > "$RULES"
+    rm -f "$tmp"
+
+    reload_realm
+}
+
+switch_mode() {
+    local old choice new
+    old=$(cat "$MODE" 2>/dev/null || echo tcp_udp)
+
+    echo
+    echo "当前模式：$([[ "$old" == tcp ]] && echo TCP || echo TCP+UDP)"
+    echo "1. 仅 TCP"
+    echo "2. TCP + UDP"
+    echo "0. 返回"
+    read -r -p "请选择：" choice
+
+    case "$choice" in
+        1) new=tcp ;;
+        2) new=tcp_udp ;;
+        0) return 0 ;;
+        *) echo "无效选项。"; return 1 ;;
+    esac
+
+    printf '%s\n' "$new" > "$MODE"
+
+    if reload_realm; then
+        echo "模式已设置为：$([[ "$new" == tcp ]] && echo TCP || echo TCP+UDP)"
+    else
+        printf '%s\n' "$old" > "$MODE"
+        reload_realm || true
+        echo "切换失败，已恢复原模式。"
+        return 1
+    fi
+}
+
+status_realm() {
+    systemctl --no-pager --full status realm.service || true
+    echo
+    journalctl -u realm.service -n 20 --no-pager || true
+}
+
+menu() {
+    while true; do
+        echo
+        echo "======================================"
+        echo "       Realm 随机端口转发管理器"
+        echo "======================================"
+        echo "1. 安装 / 更新 Realm"
+        echo "2. 添加转发规则（随机端口）"
+        echo "3. 查看全部规则"
+        echo "4. 删除转发规则"
+        echo "5. 查看服务状态和日志"
+        echo "6. 重启 Realm"
+        echo "7. 设置开机自启"
+        echo "8. 切换 TCP / TCP+UDP 模式"
+        echo "9. 退出"
+        echo "======================================"
+        read -r -p "请输入选项 [1-9]：" choice
+
+        case "$choice" in
+            1)
+                if install_realm; then
+                    echo "安装完成。添加转发规则后才会启动服务。"
+                    if [[ -s "$RULES" ]]; then
+                        reload_realm
+                    fi
+                fi
+                pause
+                ;;
+            2) add_rule; pause ;;
+            3) show_rules; pause ;;
+            4) delete_rule; pause ;;
+            5) status_realm; pause ;;
+            6) reload_realm; pause ;;
+            7)
+                if [[ -s "$RULES" ]]; then
+                    reload_realm
+                else
+                    echo "没有转发规则，暂不启用服务。"
+                fi
+                pause
+                ;;
+            8) switch_mode; pause ;;
+            9) exit 0 ;;
+            *) echo "无效选项。" ;;
+        esac
+    done
+}
+
+menu
+\n'/ }
+
+    printf '%s\t%s\t%s\t%s\n' "$lp" "$host" "$rp" "$name" >> "$RULES"
+
+    if reload_realm; then
+        echo "添加成功：本机端口 $lp -> $(format_addr "$host" "$rp")"
+        echo "当前模式：$(cat "$MODE")"
+        echo "请确认云安全组和系统防火墙放行端口 $lp。"
+    else
+        echo "启动失败，撤销本次规则。"
+        sed -i '$d' "$RULES"
+        reload_realm || true
+        return 1
+    fi
+}
+
 delete_rule() {
     show_rules
     [[ -s "$RULES" ]] || return 0
