@@ -376,8 +376,8 @@ add_custom_rule() {
     fi
 
     read -r -p "目标服务器 IP 或域名：" host
-    host="${host#[}"
-    host="${host%]}"
+    host="\${host#[}"
+    host="\${host%]}"
     if ! valid_host "$host"; then
         echo "目标地址格式不正确。"
         return 1
@@ -390,7 +390,7 @@ add_custom_rule() {
     fi
 
     read -r -p "备注（可留空）：" name
-    name=${name//    show_rules
+    name=\${name//    show_rules
     [[ -s "$RULES" ]] || return 0
 
     local n total tmp
@@ -497,8 +497,8 @@ menu() {
 }
 
 menu
-\t'/ }
-    name=${name//    show_rules
+\\t'/ }
+    name=\${name//    show_rules
     [[ -s "$RULES" ]] || return 0
 
     local n total tmp
@@ -603,9 +603,9 @@ menu() {
 }
 
 menu
-\n'/ }
+\\n'/ }
 
-    printf '%s\t%s\t%s\t%s\n' "$lp" "$host" "$rp" "$name" >> "$RULES"
+    printf '%s\\t%s\\t%s\\t%s\\n' "$lp" "$host" "$rp" "$name" >> "$RULES"
 
     if reload_realm; then
         echo "添加成功：本机端口 $lp -> $(format_addr "$host" "$rp")"
