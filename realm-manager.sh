@@ -472,6 +472,107 @@ delete_rule() {
     reload_realm
 }
 
+delete_multiple_rules() {
+    show_rules
+    [[ -s "$RULES" ]] || return 0
+
+    local total selection selected_file tmp count
+    total=$(awk 'NF {n++} END {print n+0}' "$RULES")
+    echo
+    echo "可输入：1 3 5、1,3,5、1-5，也可以混合输入 1 3-5 8"
+    echo "输入 all 删除全部规则，输入 0 返回。"
+    read -r -p "请输入要删除的规则编号：" selection
+
+    [[ "$selection" == "0" || -z "$selection" ]] && return 0
+
+    selected_file=$(mktemp) || return 1
+    if ! python3 - "$selection" "$total" > "$selected_file" <<'PY'
+import re, sys
+raw = sys.argv[1].strip().lower()
+total = int(sys.argv[2])
+if raw == "all":
+    print("\n".join(map(str, range(1, total + 1))))
+    raise SystemExit(0)
+
+parts = re.split(r"[\s,，]+", raw)
+selected = set()
+for part in parts:
+    if not part:
+        continue
+    if re.fullmatch(r"\d+", part):
+        start = end = int(part)
+    else:
+        match = re.fullmatch(r"(\d+)-(\d+)", part)
+        if not match:
+            raise SystemExit(1)
+        start, end = map(int, match.groups())
+        if start > end:
+            raise SystemExit(1)
+    if start < 1 or end > total:
+        raise SystemExit(1)
+    selected.update(range(start, end + 1))
+
+if not selected:
+    raise SystemExit(1)
+print("\n".join(map(str, sorted(selected))))
+PY
+    then
+        echo "输入格式错误或编号超出范围。"
+        rm -f "$selected_file"
+        return 1
+    fi
+
+    count=$(wc -l < "$selected_file")
+    echo
+    echo "即将删除 $count 条规则："
+    while IFS= read -r n; do
+        awk -v n="$n" 'NF {i++; if (i == n) {print; exit}}' "$RULES" |
+            while IFS=$'\t' read -r lp host rp name rest; do
+                echo "  本机端口 $lp -> $(format_addr "$host" "$rp")（\${name:--}）"
+            done
+    done < "$selected_file"
+
+    read -r -p "确认删除以上规则？[y/N]：" selection
+    if [[ ! "$selection" =~ ^[Yy]$ ]]; then
+        echo "已取消删除。"
+        rm -f "$selected_file"
+        return 0
+    fi
+
+    tmp=$(mktemp) || {
+        rm -f "$selected_file"
+        return 1
+    }
+    awk '
+        FNR==NR { selected[$1]=1; next }
+        NF { i++; if (!(i in selected)) print }
+    ' "$selected_file" "$RULES" > "$tmp"
+
+    cat "$tmp" > "$RULES"
+    rm -f "$tmp" "$selected_file"
+    echo "批量删除完成。"
+    reload_realm
+}
+
+delete_menu() {
+    local choice
+    while true; do
+        echo
+        echo "========== 删除转发规则 =========="
+        echo "1. 单条删除"
+        echo "2. 多选删除"
+        echo "0. 返回主菜单"
+        echo "=================================="
+        read -r -p "请选择：" choice
+        case "$choice" in
+            1) delete_rule; pause ;;
+            2) delete_multiple_rules; pause ;;
+            0) return 0 ;;
+            *) echo "无效选项。" ;;
+        esac
+    done
+}
+
 switch_mode() {
     local old choice new
     old=$(cat "$MODE" 2>/dev/null || echo tcp_udp)
@@ -630,7 +731,7 @@ menu() {
                 ;;
             2) add_rule; pause ;;
             3) show_rules; pause ;;
-            4) delete_rule; pause ;;
+            4) delete_menu ;;
             5) status_realm; pause ;;
             6) reload_realm; pause ;;
             7)
