@@ -327,7 +327,7 @@ choose_listen() {
     echo "2) 仅IPv4监听 0.0.0.0:$port"
     echo "3) 自定义监听地址"
     read -r -p "请输入选项 [1-3] (默认1): " choice
-    choice="\${choice:-1}"
+    choice="${choice:-1}"
 
     case "$choice" in
         1) LISTEN_ADDR="::" ;;
