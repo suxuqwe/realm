@@ -194,9 +194,15 @@ with open(rules_file, encoding="utf-8") as f:
         if not line:
             continue
         fields = line.split("\t")
-        if len(fields) != 4:
+        if len(fields) not in (4, 5):
             raise SystemExit("规则文件格式错误：" + repr(line))
-        lp, host, rp, name = fields
+        lp, host, rp, name = fields[:4]
+        listen = fields[4] if len(fields) == 5 and fields[4] else "0.0.0.0"
+        try:
+            listen_ip = ipaddress.ip_address(listen.strip("[]"))
+            listen = "[" + str(listen_ip) + "]" if listen_ip.version == 6 else str(listen_ip)
+        except ValueError:
+            raise SystemExit("监听地址格式错误：" + repr(listen))
         if not lp.isdigit() or not rp.isdigit():
             raise SystemExit("规则端口格式错误：" + repr(line))
         if not (1 <= int(lp) <= 65535 and 1 <= int(rp) <= 65535):
@@ -210,7 +216,7 @@ with open(rules_file, encoding="utf-8") as f:
         except ValueError:
             if ":" in host and not host.startswith("["):
                 host = "[" + host + "]"
-        rules.append((lp, host, rp))
+        rules.append((lp, host, rp, listen))
 
 if not rules:
     raise SystemExit("没有转发规则，不生成配置。")
@@ -224,10 +230,13 @@ lines = [
     "",
 ]
 
-for lp, host, rp in rules:
+for lp, host, rp, listen in rules:
+    listen_addr = listen + ":" + lp
+    if ":" in listen and not listen.startswith("["):
+        listen_addr = "[" + listen + "]:" + lp
     lines.extend([
         "[[endpoints]]",
-        "listen = " + json.dumps("0.0.0.0:" + lp),
+        "listen = " + json.dumps(listen_addr),
         "remote = " + json.dumps(host + ":" + rp),
         "",
     ])
@@ -310,6 +319,41 @@ show_rules() {
     echo "=========================================="
 }
 
+choose_listen() {
+    local port="$1" choice addr
+    echo
+    echo "请选择监听模式："
+    echo "1) 双栈监听 [::]:$port (默认)"
+    echo "2) 仅IPv4监听 0.0.0.0:$port"
+    echo "3) 自定义监听地址"
+    read -r -p "请输入选项 [1-3] (默认1): " choice
+    choice="\${choice:-1}"
+
+    case "$choice" in
+        1) LISTEN_ADDR="::" ;;
+        2) LISTEN_ADDR="0.0.0.0" ;;
+        3)
+            read -r -p "请输入监听 IP 地址（IPv4 或 IPv6）： " addr
+            if ! python3 - "$addr" <<'PY'
+import ipaddress, sys
+try:
+    ipaddress.ip_address(sys.argv[1].strip().strip("[]"))
+except ValueError:
+    raise SystemExit(1)
+PY
+            then
+                echo "监听地址格式不正确。"
+                return 1
+            fi
+            LISTEN_ADDR=$(python3 - "$addr" <<'PY'
+import ipaddress, sys
+print(ipaddress.ip_address(sys.argv[1].strip().strip("[]")))
+PY
+) ;;
+        *) echo "无效选项。"; return 1 ;;
+    esac
+}
+
 add_rule() {
     [[ -x "$BIN" ]] || {
         echo "请先选择菜单 1 安装 Realm。"
@@ -337,7 +381,8 @@ add_rule() {
     name=${name//$'\n'/ }
 
     lp=$(random_port) || return 1
-    printf '%s\t%s\t%s\t%s\n' "$lp" "$host" "$rp" "$name" >> "$RULES"
+    choose_listen "$lp" || return 1
+    printf '%s\t%s\t%s\t%s\t%s\n' "$lp" "$host" "$rp" "$name" "$LISTEN_ADDR" >> "$RULES"
 
     if reload_realm; then
         echo "添加成功：本机端口 $lp -> $(format_addr "$host" "$rp")"
@@ -391,7 +436,8 @@ add_custom_rule() {
     read -r -p "备注（可留空）：" name
     name=$(printf '%s' "$name" | tr '\t\n' '  ')
 
-    printf '%s\t%s\t%s\t%s\n' "$lp" "$host" "$rp" "$name" >> "$RULES"
+    choose_listen "$lp" || return 1
+    printf '%s\t%s\t%s\t%s\t%s\n' "$lp" "$host" "$rp" "$name" "$LISTEN_ADDR" >> "$RULES"
 
     if reload_realm; then
         echo "添加成功：本机端口 $lp -> $(format_addr "$host" "$rp")"
